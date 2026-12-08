@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Scribe">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#14324f">
+<link rel="apple-touch-icon" href="icon.png">
+<title>Meeting Scribe AI</title>
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 16px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; background: #f3f5f8; color: #1c2430;
+  display: flex; flex-direction: column; overflow: hidden; }
+header { background: #14324f; color: #fff; padding: calc(8px + env(safe-area-inset-top)) 12px 8px; flex: none; }
+.bar { display: flex; align-items: center; gap: 8px; }
+.bar h1 { font-size: 16px; margin: 0; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #5b6b7d; }
+.pill.rec { background: #d93025; } .pill.busy { background: #c77700; } .pill.done { background: #0b7a4b; }
+.timer { font-variant-numeric: tabular-nums; font-weight: 600; }
+.meter { height: 4px; background: rgba(255,255,255,.2); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+#level { display: block; height: 100%; width: 0; background: #4ade80; transition: width .1s; }
+button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid #c6cfda; background: #fff; color: #14324f; }
+button.go { background: #0b7a4b; border-color: #0b7a4b; color: #fff; font-weight: 600; }
+button.stop { background: #d93025; border-color: #d93025; color: #fff; font-weight: 600; }
+button.icon { padding: 6px 10px; background: transparent; color: #fff; border-color: rgba(255,255,255,.4); }
+#status { font-size: 12px; margin: 6px 0 0; color: #cfe0f0; min-height: 17px; }
+#status.error { color: #ffb4ab; font-weight: 600; }
+
+#top { flex: 1 1 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 12px; min-height: 0; }
+#bottom { flex: 0 0 42%; display: flex; flex-direction: column; background: #fff; border-top: 3px solid #14324f; min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom); }
+.phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; background: #eaf0f6; flex: none; }
+.phead h2 { font-size: 13px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #14324f; }
+.phead button { padding: 4px 9px; font-size: 13px; }
+#actions { overflow: auto; -webkit-overflow-scrolling: touch; flex: 1; }
+h3 { font-size: 12px; margin: 14px 0 4px; color: #14324f; text-transform: uppercase; letter-spacing: .04em; }
+h3:first-child { margin-top: 0; }
+.note { display: flex; gap: 8px; margin: 0 0 7px; }
+.note .t { color: #6b7786; font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 3px; flex: none; width: 40px; }
+ul { margin: 0; padding-left: 20px; } li { margin-bottom: 4px; }
+.muted { color: #6b7786; } .small { font-size: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { border-bottom: 1px solid #dde3ea; padding: 7px 8px; text-align: left; vertical-align: top; }
+th { position: sticky; top: 0; background: #fff; font-size: 12px; color: #6b7786; }
+td.owner { font-weight: 600; white-space: nowrap; color: #14324f; }
+td.owner.low { color: #b25c00; white-space: normal; }
+td .ctx { display: block; color: #6b7786; font-size: 12px; margin-top: 2px; }
+tr.new td { animation: flash 2.5s ease-out; }
+@keyframes flash { from { background: #fff3c4; } to { background: transparent; } }
+details { background: #fff; border: 1px solid #dde3ea; border-radius: 10px; padding: 10px 12px; margin-top: 12px; }
+summary { font-weight: 600; font-size: 14px; }
+label { display: block; font-size: 13px; color: #4a5767; margin-top: 10px; }
+label.check { display: flex; gap: 8px; align-items: center; font-size: 15px; color: #1c2430; }
+input:not([type=checkbox]), textarea, select { font: inherit; width: 100%; padding: 8px 10px; border: 1px solid #c6cfda; border-radius: 8px; background: #fff; color: inherit; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+#transcript p { margin: 0 0 6px; font-size: 14px; } #transcript .sp { font-weight: 600; color: #14324f; }
+@media (min-width: 900px) { body { max-width: 900px; margin: 0 auto; border-left: 1px solid #dde3ea; border-right: 1px solid #dde3ea; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1 id="hTitle">Meeting Scribe AI</h1>
+    <span id="pill" class="pill">Idle</span>
+    <span id="timer" class="timer">00:00</span>
+    <button id="startBtn" class="go">Start</button>
+    <button id="stopBtn" class="stop" hidden>Stop</button>
+  </div>
+  <div class="meter"><span id="level"></span></div>
+  <p id="status">Ready.</p>
+</header>
+
+<div id="top">
+  <div id="notes"><p class="muted">Running notes will appear here about a minute after the meeting starts.</p></div>
+
+  <details id="transcriptCard">
+    <summary>Full transcript <span id="segCount" class="muted small"></span></summary>
+    <div id="transcript" style="margin-top:8px"></div>
+  </details>
+
+  <details id="setupCard">
+    <summary>Settings &amp; meeting details</summary>
+    <label>Meeting title <input id="title" placeholder="e.g. Weekly review"></label>
+    <label>Attendees (comma separated – improves owner names)
+      <textarea id="attendees" rows="2" placeholder="e.g. Ravi, Susan, John"></textarea></label>
+    <label>Gemini API key <input id="apiKey" type="password" autocomplete="off" placeholder="Paste key from Google AI Studio"></label>
+    <label>Model <input id="model" list="modelList" placeholder="gemini-3.8-flash"><datalist id="modelList"></datalist></label>
+    <label>Update notes every
+      <select id="chunkSec"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label>
+    <label>Notes language <select id="outLang"><option>English</option><option>Telugu</option><option>Hindi</option></select></label>
+    <label class="check" id="sysWrap" hidden><input id="useSystem" type="checkbox"> Also capture computer audio (laptop only)</label>
+    <div class="row">
+      <button id="saveCfg">Save</button>
+      <button id="loadModels">Test key / load models</button>
+      <button id="newMeeting">New meeting (clear)</button>
+    </div>
+    <p id="cfgMsg" class="muted small"></p>
+    <p class="muted small">Keep this app open with the screen on while listening. Tell everyone that the meeting is being recorded and transcribed.</p>
+  </details>
+</div>
+
+<div id="bottom">
+  <div class="phead">
+    <h2>Actions &amp; owners <span id="actCount"></span></h2>
+    <span>
+      <button id="shareBtn">Share</button>
+      <button id="copyBtn">Copy</button>
+    </span>
+  </div>
+  <div id="actions"><p class="muted" style="padding:10px 12px;margin:0">Action items and their owners will build up here as people agree to things.</p></div>
+</div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const API = 'https://generativelanguage.googleapis.com/v1beta';
+const DEFAULTS = { apiKey: '', model: 'gemini-3.8-flash', attendees: '', chunkSec: 60, outLang: 'English', useSystem: false };
+const OUT_RATE = 16000, SILENCE_RMS = 0.0025, UNASSIGNED = 'Unassigned – confirm';
+let cfg = { ...DEFAULTS };
+const S = { recording: false, finalizing: false, segments: [], notes: null, offsetBase: 0, seenActions: new Set(),
+  ctx: null, streams: [], nodes: [], bufs: [], bufSamples: 0, totalSamples: 0, inRate: 48000,
+  queue: [], pumping: false, notesBusy: false, notesDirty: false, timer: null, wake: null, hiddenAt: 0 };
+
+/* ---------- helpers ---------- */
+function el(tag, props, kids) {
+  const n = document.createElement(tag);
+  if (props) for (const k in props) { if (k === 'class') n.className = props[k]; else if (k === 'text') n.textContent = props[k]; else n.setAttribute(k, props[k]); }
+  (kids || []).forEach((c) => n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c));
+  return n;
+}
+function fmtTime(sec) { sec = Math.max(0, Math.floor(sec)); const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0'); return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`; }
+function setStatus(msg, err) { const s = $('status'); s.textContent = msg; s.className = err ? 'error' : ''; }
+function setPill(t, c) { const p = $('pill'); p.textContent = t; p.className = 'pill ' + (c || ''); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const str = (v) => (v === undefined || v === null ? '' : String(v).trim());
+const list = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+const store = { get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage full or blocked */ } } };
+const currentOffset = () => S.offsetBase + S.totalSamples / S.inRate;
+
+function readCfg() {
+  cfg.apiKey = str($('apiKey').value); cfg.model = str($('model').value).replace(/^models\//, '') || DEFAULTS.model;
+  cfg.attendees = str($('attendees').value); cfg.chunkSec = Number($('chunkSec').value) || 60;
+  cfg.outLang = $('outLang').value; cfg.useSystem = $('useSystem').checked; store.set('scribe.cfg', cfg);
+}
+function saveSession() { store.set('scribe.session', { segments: S.segments, notes: S.notes, offsetBase: currentOffset(), title: $('title').value }); }
+
+/* ---------- Gemini ---------- */
+function parseJson(text) {
+  const t = str(text).replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try { return JSON.parse(t); } catch (e) { /* salvage below */ }
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error('AI answer was not valid JSON');
+}
+async function gemini(parts) {
+  const res = await fetch(`${API}/models/${encodeURIComponent(cfg.model)}:generateContent`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': cfg.apiKey },
+    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseMimeType: 'application/json' } }) });
+  if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error.message || m; } catch (e) { /* keep */ }
+    const err = new Error(`Gemini ${res.status}: ${m}`); err.status = res.status; throw err; }
+  const data = await res.json(); const c = data.candidates && data.candidates[0];
+  const text = c && c.content && c.content.parts ? c.content.parts.filter((p) => !p.thought).map((p) => p.text || '').join('') : '';
+  if (!text) throw new Error('Gemini returned an empty answer');
+  return parseJson(text);
+}
+async function loadModels() {
+  readCfg(); if (!cfg.apiKey) { $('cfgMsg').textContent = 'Enter the API key first.'; return; }
+  $('cfgMsg').textContent = 'Checking key…';
+  try {
+    const res = await fetch(`${API}/models?pageSize=200`, { headers: { 'x-goog-api-key': cfg.apiKey } });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const names = ((await res.json()).models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent') && /gemini/i.test(m.name)).map((m) => m.name.replace(/^models\//, ''));
+    $('modelList').textContent = ''; names.forEach((n) => $('modelList').appendChild(el('option', { value: n })));
+    $('cfgMsg').textContent = `Key works. ${names.length} models available` + (names.includes(cfg.model) ? '.' : ` – but "${cfg.model}" is not in the list, pick another model.`);
+  } catch (e) { $('cfgMsg').textContent = `Key check failed (${e.message}).`; }
+}
+
+/* ---------- audio ---------- */
+function downsample(input, inRate) {
+  if (inRate === OUT_RATE) return input;
+  const ratio = inRate / OUT_RATE, out = new Float32Array(Math.floor(input.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const a = Math.floor(i * ratio), b = Math.min(input.length, Math.floor((i + 1) * ratio));
+    let s = 0; for (let j = a; j < b; j++) s += input[j];
+    out[i] = s / Math.max(1, b - a);
+  }
+  return out;
+}
+function encodeWav(samples, rate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2), v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + samples.length * 2, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) { const x = Math.max(-1, Math.min(1, samples[i])); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true); }
+  return buf;
+}
+function toBase64(buf) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(new Blob([buf])); }); }
+
+function onPcm(block) {
+  if (!S.recording) return;
+  S.bufs.push(block); S.bufSamples += block.length; S.totalSamples += block.length;
+  let sum = 0; for (let i = 0; i < block.length; i += 8) sum += block[i] * block[i];
+  $('level').style.width = Math.min(100, Math.round(Math.sqrt(sum / (block.length / 8)) * 600)) + '%';
+  if (S.bufSamples >= cfg.chunkSec * S.inRate) cutChunk();
+}
+function cutChunk() {
+  const n = S.bufSamples; if (!n) return;
+  const merged = new Float32Array(n); let o = 0; for (const b of S.bufs) { merged.set(b, o); o += b.length; }
+  const startSec = S.offsetBase + (S.totalSamples - n) / S.inRate;
+  S.bufs = []; S.bufSamples = 0;
+  if (n < S.inRate * 2) return;
+  let sum = 0; for (let i = 0; i < n; i += 4) sum += merged[i] * merged[i];
+  if (Math.sqrt(sum / (n / 4)) < SILENCE_RMS) return;
+  S.queue.push({ wav: encodeWav(downsample(merged, S.inRate), OUT_RATE), startSec, seconds: Math.round(n / S.inRate) });
+  pump();
+}
+
+const WORKLET = `class P extends AudioWorkletProcessor{constructor(){super();this.b=new Float32Array(4096);this.n=0}
+process(i){const c=i[0];if(c&&c.length){const l=c[0].length;for(let k=0;k<l;k++){let s=0;for(let j=0;j<c.length;j++)s+=c[j][k];this.b[this.n++]=s/c.length;
+if(this.n===4096){this.port.postMessage(this.b,[this.b.buffer]);this.b=new Float32Array(4096);this.n=0}}}return true}}
+registerProcessor('pcm-capture',P);`;
+
+async function buildGraph(ctx, streams) {
+  const mix = ctx.createGain(), mute = ctx.createGain(); mute.gain.value = 0;
+  streams.forEach((st) => { if (st.getAudioTracks().length) ctx.createMediaStreamSource(st).connect(mix); });
+  let node;
+  try {
+    const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
+    await ctx.audioWorklet.addModule(url);
+    node = new AudioWorkletNode(ctx, 'pcm-capture', { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit' });
+    node.port.onmessage = (e) => onPcm(e.data);
+  } catch (e) {                                   // older browsers: fall back to ScriptProcessor
+    node = ctx.createScriptProcessor(4096, 1, 1);
+    node.onaudioprocess = (ev) => onPcm(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  }
+  mix.connect(node); node.connect(mute); mute.connect(ctx.destination);
+  S.nodes = [mix, node, mute];
+}
+
+async function requestWake() { try { if ('wakeLock' in navigator) S.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* not available */ } }
+
+async function startRecording() {
+  readCfg();
+  if (!cfg.apiKey) { $('setupCard').open = true; setStatus('Add your Gemini API key in Settings first.', true); return; }
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();                          // created inside the tap so iOS allows it
+  const streams = [];
+  try {
+    if (cfg.useSystem && navigator.mediaDevices.getDisplayMedia) {
+      const ds = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: 'include' });
+      streams.push(ds);
+      if (!ds.getAudioTracks().length) throw new Error('No computer audio was shared – switch ON "share audio" in the picker.');
+    }
+    streams.push(await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }));
+    await ctx.resume();
+    S.inRate = ctx.sampleRate;
+    await buildGraph(ctx, streams);
+  } catch (e) {
+    streams.forEach((st) => st.getTracks().forEach((t) => t.stop())); try { ctx.close(); } catch (x) { /* ignore */ }
+    setStatus(e && e.name === 'NotAllowedError' ? 'Microphone permission was not given. Allow it in Settings > Safari > Microphone.' : (e.message || String(e)), true);
+    return;
+  }
+  ctx.onstatechange = () => { if (S.recording && ctx.state !== 'running') ctx.resume().catch(() => {}); };
+  S.ctx = ctx; S.streams = streams; S.bufs = []; S.bufSamples = 0; S.totalSamples = 0; S.recording = true; S.finalizing = false;
+  $('startBtn').hidden = true; $('stopBtn').hidden = false; $('setupCard').open = false;
+  setPill('Live', 'rec'); setStatus('Listening… keep this app open and the screen on.');
+  S.timer = setInterval(() => { $('timer').textContent = fmtTime(currentOffset()); }, 1000);
+  requestWake();
+}
+
+async function stopRecording() {
+  if (!S.recording) return;
+  cutChunk(); S.recording = false; S.offsetBase = currentOffset(); S.totalSamples = 0; clearInterval(S.timer);
+  S.streams.forEach((st) => st.getTracks().forEach((t) => t.stop())); S.streams = [];
+  if (S.ctx) { try { await S.ctx.close(); } catch (e) { /* closed */ } S.ctx = null; }
+  if (S.wake) { try { await S.wake.release(); } catch (e) { /* released */ } S.wake = null; }
+  $('level').style.width = '0'; $('startBtn').hidden = false; $('stopBtn').hidden = true;
+  S.finalizing = true; setPill('Finishing', 'busy'); setStatus('Writing the final notes…'); saveSession();
+  if (!S.pumping) pump();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!S.recording) return;
+  if (document.hidden) { S.hiddenAt = Date.now(); return; }
+  requestWake();
+  if (S.ctx && S.ctx.state !== 'running') S.ctx.resume().catch(() => {});
+  const gone = Math.round((Date.now() - S.hiddenAt) / 1000);
+  if (S.hiddenAt && gone > 3) setStatus(`The app was in the background for ${fmtTime(gone)} – that part of the meeting may be missing.`, true);
+});
+
+/* ---------- transcription ---------- */
+function transcriptText(tail) { const t = S.segments.map((s) => `[${fmtTime(s.t)}] ${s.speaker}: ${s.text}`).join('\n'); return tail && t.length > tail ? t.slice(-tail) : t; }
+function transcribePrompt(job) { return `You are transcribing one audio chunk (about ${job.seconds} seconds) from a live business meeting, recorded by a phone or laptop microphone in the room. The chunk may begin or end mid-sentence.
+
+Known attendees: ${cfg.attendees || 'not provided'}
+
+End of the transcript so far (only to keep speaker labels consistent):
+"""
+${transcriptText(1800) || '(meeting just started)'}
+"""
+
+Rules:
+- Write exactly what is said. Do not summarise, do not add anything not spoken, write [inaudible] for unclear words.
+- Keep the language spoken; keep English technical terms in English.
+- Split by speaker turn. Use a real name ONLY when it is clear (self-introduction, addressed by name and answers, or the same voice already named above). Otherwise use "Speaker 1", "Speaker 2"… consistent with the labels above where plausible.
+- If there is no intelligible speech, return {"segments": []}.
+
+Return JSON only: {"segments": [{"speaker": "name or Speaker N", "text": "what they said"}]}`; }
+
+async function transcribe(job) {
+  const out = await gemini([{ text: transcribePrompt(job) }, { inlineData: { mimeType: 'audio/wav', data: await toBase64(job.wav) } }]);
+  return (Array.isArray(out.segments) ? out.segments : []).map((s) => ({ t: job.startSec, speaker: str(s.speaker) || 'Speaker', text: str(s.text) })).filter((s) => s.text);
+}
+async function pump() {
+  if (S.pumping) return; S.pumping = true;
+  while (S.queue.length) {
+    const job = S.queue[0]; let segs = null;
+    for (let a = 0; a < 4 && segs === null; a++) {
+      try { segs = await transcribe(job); }
+      catch (e) { const fatal = e.status && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408;
+        setStatus(e.message + (fatal || a === 3 ? '' : ' – retrying…'), true); if (fatal) break; await sleep([4000, 10000, 20000, 0][a]); }
+    }
+    S.queue.shift();
+    if (segs === null) S.segments.push({ t: job.startSec, speaker: 'System', text: `[About ${job.seconds}s of audio could not be transcribed]` });
+    else { S.segments.push(...segs); if (S.recording) setStatus(`Listening… notes are up to ${fmtTime(job.startSec + job.seconds)}.`); }
+    renderTranscript(); saveSession();
+    if (segs && segs.length && S.recording) generateNotes();
+  }
+  S.pumping = false;
+  if (S.finalizing && !S.recording) { S.finalizing = false; await generateNotes(true); }
+}
+
+/* ---------- notes ---------- */
+function notesPrompt() { return `You are an experienced meeting secretary keeping live running notes. From the transcript so far, write notes the way a careful human note-taker would – plain, natural language, no filler. Write in ${cfg.outLang} (keep names and technical terms as spoken).
+
+Meeting title: ${str($('title').value) || 'not provided'}
+Known attendees: ${cfg.attendees || 'not provided'}
+
+Accuracy rules – these matter more than completeness:
+- Use only what is in the transcript. Never invent names, dates, numbers, decisions or commitments.
+- The transcript is speech-to-text and may contain wrong words; do not build an action item on one unclear phrase.
+- running_notes: the discussion in time order, one short sentence per point, saying who raised or said it when known. Use the [mm:ss] time of the transcript line it comes from. Keep earlier points stable; add new ones at the end.
+- An action item is a task someone agreed to do, was asked to do, or the group decided must be done. Discussion is not an action item.
+- owner: the person who accepted or was clearly assigned the task – real name when the transcript shows it, the "Speaker N" label if that is all that is known, and exactly "${UNASSIGNED}" if nobody took it.
+- owner_confidence: "High" = assigned/accepted explicitly by name; "Medium" = inferred from the conversation; "Low" = unclear.
+- due: only a date or timeframe actually said, otherwise "–".
+- context: one short sentence on who asked for it or why.
+- Merge duplicates; if something later changes an earlier action, keep the latest version. Keep the order in which actions first came up.
+
+Return JSON only:
+{"title": "short meeting title",
+ "running_notes": [{"time": "mm:ss", "point": ""}],
+ "decisions": [""],
+ "action_items": [{"action": "", "owner": "", "owner_confidence": "High|Medium|Low", "due": "", "context": ""}],
+ "open_questions": [""]}
+
+Transcript:
+"""
+${transcriptText()}
+"""`; }
+
+function normalise(n) { return { title: str(n.title),
+  running_notes: (Array.isArray(n.running_notes) ? n.running_notes : []).map((r) => ({ time: str(r.time), point: str(r.point) })).filter((r) => r.point),
+  decisions: list(n.decisions), open_questions: list(n.open_questions),
+  action_items: (Array.isArray(n.action_items) ? n.action_items : []).map((a) => ({ action: str(a.action), owner: str(a.owner) || UNASSIGNED,
+    owner_confidence: str(a.owner_confidence) || 'Medium', due: str(a.due) || '–', context: str(a.context) })).filter((a) => a.action) }; }
+
+async function generateNotes(isFinal) {
+  if (!S.segments.some((s) => s.speaker !== 'System')) { if (isFinal) { setPill('Idle'); setStatus('No speech was captured. Check the microphone level bar.', true); } return; }
+  if (S.notesBusy) { S.notesDirty = true; if (!isFinal) return; }
+  while (S.notesBusy) await sleep(300);
+  S.notesBusy = true;
+  try {
+    do { S.notesDirty = false; S.notes = normalise(await gemini([{ text: notesPrompt() }])); renderNotes(); saveSession(); } while (S.notesDirty && !isFinal);
+    if (isFinal) { setPill('Done', 'done'); setStatus('Final notes are ready – use Share or Copy.'); }
+  } catch (e) { setStatus('Notes update failed: ' + e.message, true); if (isFinal) setPill('Idle'); }
+  finally { S.notesBusy = false; }
+}
+
+/* ---------- rendering ---------- */
+function bullets(root, h, items) { if (!items.length) return; root.appendChild(el('h3', { text: h })); root.appendChild(el('ul', null, items.map((i) => el('li', { text: i })))); }
+function renderNotes() {
+  const top = $('top'), nearEnd = top.scrollHeight - top.scrollTop - top.clientHeight < 140;
+  const root = $('notes'); root.textContent = ''; const n = S.notes;
+  if (!n) { root.appendChild(el('p', { class: 'muted', text: 'Running notes will appear here about a minute after the meeting starts.' })); renderActions(); return; }
+  $('hTitle').textContent = str($('title').value) || n.title || 'Meeting Scribe AI';
+  bullets(root, 'Decisions', n.decisions);
+  bullets(root, 'Open questions', n.open_questions);
+  root.appendChild(el('h3', { text: 'Running notes' }));
+  n.running_notes.forEach((r) => root.appendChild(el('div', { class: 'note' }, [el('span', { class: 't', text: r.time }), el('span', { text: r.point })])));
+  if (nearEnd && S.recording) { const last = root.lastElementChild; if (last) last.scrollIntoView({ block: 'end' }); }
+  renderActions();
+}
+function renderActions() {
+  const root = $('actions'); root.textContent = ''; const items = S.notes ? S.notes.action_items : [];
+  $('actCount').textContent = items.length ? `(${items.length})` : '';
+  if (!items.length) { root.appendChild(el('p', { class: 'muted', style: 'padding:10px 12px;margin:0', text: 'Action items and their owners will build up here as people agree to things.' })); return; }
+  const body = el('tbody');
+  items.forEach((a, i) => {
+    const key = a.action.toLowerCase().slice(0, 40), isNew = !S.seenActions.has(key); S.seenActions.add(key);
+    const unsure = a.owner_confidence === 'Low' || a.owner === UNASSIGNED;
+    body.appendChild(el('tr', isNew ? { class: 'new' } : null, [
+      el('td', { text: String(i + 1) }),
+      el('td', null, [a.action].concat(a.context ? [el('span', { class: 'ctx', text: a.context })] : [])),
+      el('td', { class: 'owner' + (unsure ? ' low' : ''), text: a.owner + (unsure && a.owner !== UNASSIGNED ? ' ?' : '') }),
+      el('td', { text: a.due }) ]));
+  });
+  root.appendChild(el('table', null, [el('thead', null, [el('tr', null, ['#', 'Action', 'Owner', 'Due'].map((h) => el('th', { text: h })))]), body]));
+}
+function renderTranscript() {
+  const root = $('transcript'); root.textContent = '';
+  S.segments.forEach((s) => root.appendChild(el('p', null, [el('span', { class: 'muted small', text: fmtTime(s.t) + ' ' }), el('span', { class: 'sp', text: s.speaker + ': ' }), s.text])));
+  $('segCount').textContent = S.segments.length ? `(${S.segments.length} lines)` : '';
+}
+
+/* ---------- export ---------- */
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const heading = () => (str($('title').value) || (S.notes && S.notes.title) || 'Meeting') + ' – ' + new Date().toLocaleDateString();
+const COLS = [['#', null], ['Action item', 'action'], ['Owner', 'owner'], ['Due', 'due'], ['Context', 'context']];
+function asText() {
+  const n = S.notes, sec = (h, items) => (items.length ? `${h}\n${items.map((i) => `- ${i}`).join('\n')}\n\n` : '');
+  let t = heading() + '\n\n' + 'ACTION ITEMS & OWNERS\n';
+  t += n.action_items.length ? n.action_items.map((a, i) => `${i + 1}. ${a.action}\n   Owner: ${a.owner} | Due: ${a.due}${a.context ? '\n   Context: ' + a.context : ''}`).join('\n') + '\n\n' : 'None agreed.\n\n';
+  return t + sec('DECISIONS', n.decisions) + sec('OPEN QUESTIONS', n.open_questions) + sec('RUNNING NOTES', n.running_notes.map((r) => `${r.time} ${r.point}`));
+}
+function asHtml() {
+  const n = S.notes, c = 'border:1px solid #999;padding:6px 8px;text-align:left;vertical-align:top;';
+  const ul = (h, items) => (items.length ? `<h3>${h}</h3><ul>${items.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>` : '');
+  let h = `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px"><h2>${esc(heading())}</h2><h3>Action items &amp; owners</h3>`;
+  h += n.action_items.length ? `<table style="border-collapse:collapse"><tr>${COLS.map((x) => `<th style="${c}background:#eaf0f6">${x[0]}</th>`).join('')}</tr>` +
+    n.action_items.map((a, i) => `<tr>${COLS.map(([, k]) => `<td style="${c}">${k ? esc(a[k]) : i + 1}</td>`).join('')}</tr>`).join('') + '</table>' : '<p>None agreed.</p>';
+  return h + ul('Decisions', n.decisions) + ul('Open questions', n.open_questions) + ul('Running notes', n.running_notes.map((r) => `${r.time} ${r.point}`)) + '</div>';
+}
+async function copyNotes() {
+  if (!S.notes) { setStatus('No notes yet.', true); return; }
+  try {
+    if (window.ClipboardItem && navigator.clipboard.write) await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([asHtml()], { type: 'text/html' }), 'text/plain': new Blob([asText()], { type: 'text/plain' }) })]);
+    else await navigator.clipboard.writeText(asText());
+    setStatus('Copied – paste into Mail, Outlook or Teams (the table keeps its format).');
+  } catch (e) { setStatus('Copy failed: ' + e.message, true); }
+}
+async function shareNotes() {
+  if (!S.notes) { setStatus('No notes yet.', true); return; }
+  if (!navigator.share) return copyNotes();
+  try { await navigator.share({ title: heading(), text: asText() }); } catch (e) { /* user cancelled */ }
+}
+
+/* ---------- init ---------- */
+function newMeeting() {
+  if (S.recording) { setStatus('Stop the current meeting first.', true); return; }
+  if (S.segments.length && !confirm('Clear the current notes and transcript?')) return;
+  S.segments = []; S.notes = null; S.offsetBase = 0; S.totalSamples = 0; S.queue = []; S.seenActions = new Set();
+  $('title').value = ''; $('timer').textContent = '00:00'; $('hTitle').textContent = 'Meeting Scribe AI';
+  renderNotes(); renderTranscript(); setPill('Idle'); setStatus('Ready.'); saveSession();
+}
+(function init() {
+  cfg = { ...DEFAULTS, ...(store.get('scribe.cfg') || {}) };
+  $('apiKey').value = cfg.apiKey; $('model').value = cfg.model; $('attendees').value = cfg.attendees;
+  $('chunkSec').value = String(cfg.chunkSec); $('outLang').value = cfg.outLang; $('useSystem').checked = cfg.useSystem;
+  const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+  if (!mobile && navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia) $('sysWrap').hidden = false; else cfg.useSystem = $('useSystem').checked = false;
+  if (!cfg.apiKey) $('setupCard').open = true;
+  const ses = store.get('scribe.session');
+  if (ses) { S.segments = ses.segments || []; S.notes = ses.notes || null; S.offsetBase = ses.offsetBase || 0; $('title').value = ses.title || '';
+    $('timer').textContent = fmtTime(S.offsetBase);
+    if (S.notes) S.notes.action_items.forEach((a) => S.seenActions.add(a.action.toLowerCase().slice(0, 40)));
+    renderNotes(); renderTranscript(); if (S.segments.length) setStatus('Previous meeting restored. Start continues it; "New meeting" in Settings clears it.'); }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) setStatus('This page must be opened over https for the microphone to work.', true);
+  $('startBtn').addEventListener('click', startRecording); $('stopBtn').addEventListener('click', stopRecording);
+  $('saveCfg').addEventListener('click', () => { readCfg(); saveSession(); $('cfgMsg').textContent = 'Saved.'; });
+  $('loadModels').addEventListener('click', loadModels); $('newMeeting').addEventListener('click', newMeeting);
+  $('copyBtn').addEventListener('click', copyNotes); $('shareBtn').addEventListener('click', shareNotes);
+  $('title').addEventListener('change', saveSession);
+  window.addEventListener('beforeunload', (e) => { if (S.recording) { e.preventDefault(); e.returnValue = ''; } });
+})();
+</script>
+</body>
+</html>
